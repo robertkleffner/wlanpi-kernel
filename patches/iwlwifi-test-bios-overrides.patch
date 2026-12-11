@@ -1,0 +1,74 @@
+--- a/drivers/net/wireless/intel/iwlwifi/fw/regulatory.c	2026-12-11 16:23:06
++++ b/drivers/net/wireless/intel/iwlwifi/fw/regulatory.c	2026-12-11 16:23:18
+@@ -2,13 +2,34 @@
+ /*
+  * Copyright (C) 2023 Intel Corporation
+  */
++#include <linux/ctype.h>
+ #include <linux/dmi.h>
++#include <linux/moduleparam.h>
+ #include "iwl-drv.h"
+ #include "iwl-debug.h"
+ #include "regulatory.h"
+ #include "fw/runtime.h"
+ #include "fw/uefi.h"
+ 
++/*
++ * TEST ONLY. Stand-ins for two BIOS objects a host without ACPI or UEFI
++ * (a Raspberry Pi) cannot supply: the WRDD country code, which the driver
++ * offers the firmware as its initial MCC when no regulatory domain has been
++ * set yet, and DSM function 3 (DSM_FUNC_ENABLE_6E), which reaches the firmware
++ * as oem_uhb_allow_bitmap in LARI_CONFIG_CHANGE. They put a bench radio under
++ * a country it cannot hear on the air and vary the 6 GHz allow bitmap. Unset,
++ * both lookups go to the BIOS as usual.
++ */
++static char *test_mcc;
++module_param(test_mcc, charp, 0444);
++MODULE_PARM_DESC(test_mcc,
++		 "TEST ONLY: two-letter country reported as the BIOS MCC (default: unset)");
++
++static char *test_uhb_bitmap;
++module_param(test_uhb_bitmap, charp, 0444);
++MODULE_PARM_DESC(test_uhb_bitmap,
++		 "TEST ONLY: value reported for DSM_FUNC_ENABLE_6E, e.g. 0x1 (default: unset)");
++
+ #define GET_BIOS_TABLE(__name, ...)					\
+ do {									\
+ 	int ret = -ENOENT;						\
+@@ -36,7 +57,19 @@
+ IWL_BIOS_TABLE_LOADER(ppag_table);
+ IWL_BIOS_TABLE_LOADER_DATA(tas_table, struct iwl_tas_data);
+ IWL_BIOS_TABLE_LOADER_DATA(pwr_limit, u64);
+-IWL_BIOS_TABLE_LOADER_DATA(mcc, char);
++int iwl_bios_get_mcc(struct iwl_fw_runtime *fwrt, char *mcc)
++{
++	if (test_mcc && strlen(test_mcc) == 2 &&
++	    isalpha(test_mcc[0]) && isalpha(test_mcc[1])) {
++		mcc[0] = toupper(test_mcc[0]);
++		mcc[1] = toupper(test_mcc[1]);
++		mcc[2] = '\0';
++		IWL_INFO(fwrt, "test_mcc: reporting BIOS MCC %s\n", mcc);
++		return 0;
++	}
++	GET_BIOS_TABLE(mcc, fwrt, mcc);
++}
++IWL_EXPORT_SYMBOL(iwl_bios_get_mcc);
+ IWL_BIOS_TABLE_LOADER_DATA(eckv, u32);
+ IWL_BIOS_TABLE_LOADER_DATA(wbem, u32);
+ 
+@@ -641,6 +674,15 @@
+ int iwl_bios_get_dsm(struct iwl_fw_runtime *fwrt, enum iwl_dsm_funcs func,
+ 		     u32 *value)
+ {
++	u32 test_value;
++
++	if (func == DSM_FUNC_ENABLE_6E && test_uhb_bitmap &&
++	    !kstrtou32(test_uhb_bitmap, 0, &test_value)) {
++		*value = test_value;
++		IWL_INFO(fwrt, "test_uhb_bitmap: reporting DSM ENABLE_6E 0x%x\n",
++			 test_value);
++		return 0;
++	}
+ 	GET_BIOS_TABLE(dsm, fwrt, func, value);
+ }
+ IWL_EXPORT_SYMBOL(iwl_bios_get_dsm);
