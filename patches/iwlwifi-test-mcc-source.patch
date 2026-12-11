@@ -1,0 +1,36 @@
+--- a/drivers/net/wireless/intel/iwlwifi/mvm/nvm.c	2026-12-11 16:53:36
++++ b/drivers/net/wireless/intel/iwlwifi/mvm/nvm.c	2026-12-11 16:53:52
+@@ -5,6 +5,7 @@
+  * Copyright (C) 2016-2017 Intel Deutschland GmbH
+  */
+ #include <linux/firmware.h>
++#include <linux/moduleparam.h>
+ #include <linux/rtnetlink.h>
+ #include "iwl-trans.h"
+ #include "iwl-csr.h"
+@@ -14,6 +15,17 @@
+ #include "iwl-prph.h"
+ #include "fw/acpi.h"
+ 
++/*
++ * TEST ONLY. The MCC source sent with the country iwlwifi's test_mcc
++ * parameter supplies (see fw/regulatory.c). The firmware answers a BIOS-sourced
++ * MCC on a host without BIOS tables as illegal, so this lets other sources be
++ * tried. Negative (the default) keeps MCC_SOURCE_BIOS.
++ */
++static int test_mcc_src = -1;
++module_param(test_mcc_src, int, 0444);
++MODULE_PARM_DESC(test_mcc_src,
++		 "TEST ONLY: MCC source id sent with iwlwifi.test_mcc (default: -1, BIOS)");
++
+ /* Default NVM size to read */
+ #define IWL_NVM_DEFAULT_CHUNK_SIZE (2 * 1024)
+ 
+@@ -592,6 +604,7 @@
+ 	    !iwl_bios_get_mcc(&mvm->fwrt, mcc)) {
+ 		kfree(regd);
+ 		regd = iwl_mvm_get_regdomain(mvm->hw->wiphy, mcc,
++					     test_mcc_src >= 0 ? test_mcc_src :
+ 					     MCC_SOURCE_BIOS, NULL);
+ 		if (IS_ERR_OR_NULL(regd))
+ 			return -EIO;
